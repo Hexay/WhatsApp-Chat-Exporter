@@ -4,7 +4,6 @@ import logging
 import re
 import sqlite3
 import os
-import shutil
 import multiprocessing
 from tqdm import tqdm
 from pathlib import Path
@@ -23,6 +22,7 @@ from Whatsapp_Chat_Exporter.utility import (
     get_status_location,
     get_tailwind_location,
     convert_time_unit,
+    copy_separated_media,
     OptionalSQL,
     _to_html_media_path,
     log_missing_media
@@ -1170,8 +1170,7 @@ def _process_single_media(data, content, media_folder, mime, separate_media, fix
                     timezone_offset, embed_exif, rename_media
                 )
             else:
-                final_path = new_path
-                shutil.copy2(file_path, final_path)
+                final_path = copy_separated_media(file_path, new_folder)
         elif embed_exif or rename_media:
             # Handle in-place processing when not separating
             # Create a copy with timestamp processing in the same folder

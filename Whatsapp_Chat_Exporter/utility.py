@@ -1,4 +1,5 @@
 from __future__ import annotations
+import filecmp
 import logging
 import sqlite3
 from dataclasses import dataclass
@@ -1515,6 +1516,34 @@ def _load_own_identity(media_folder: str | Path) -> OwnIdentity:
         if prefs is not None:
             return _extract_identity(prefs)
     return OwnIdentity(set(), "You")
+
+
+def copy_separated_media(source_path: str, folder: str) -> str:
+    """Copy a media file into folder without replacing a different file of the same name.
+
+    Different files can share a name, such as a received document and the edited one that was
+    sent back. A file with the same content reuses its path, so repeated exports keep the names.
+
+    Args:
+        source_path: The path to the media file.
+        folder: The folder for the media of the chat.
+
+    Returns:
+        The path of the copy, with a counter appended to the file name if necessary.
+    """
+    base, ext = os.path.splitext(os.path.basename(source_path))
+    target = os.path.join(folder, base + ext)
+    counter = 1
+    while os.path.isfile(target):
+        if filecmp.cmp(source_path, target, shallow=False):
+            return target
+        suffix = f"_{counter}{ext}"
+        # Most file systems limit a name to 255 bytes, so a long one is cut to make room for the counter
+        stem = base.encode()[:255 - len(suffix.encode())].decode(errors="ignore")
+        target = os.path.join(folder, stem + suffix)
+        counter += 1
+    shutil.copy2(source_path, target)
+    return target
 
 
 def safe_name(text: str | bytes) -> str:

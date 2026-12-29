@@ -4,7 +4,6 @@ import base64
 import json
 import os
 import logging
-import shutil
 import re
 from glob import glob
 from tqdm import tqdm
@@ -14,7 +13,7 @@ from markupsafe import Markup, escape
 from Whatsapp_Chat_Exporter.data_model import ChatStore, Message
 from Whatsapp_Chat_Exporter.utility import APPLE_TIME, OwnIdentity, get_chat_condition, Device, normalize_phone_label
 from Whatsapp_Chat_Exporter.utility import bytes_to_readable, convert_time_unit, safe_name, _to_html_media_path
-from Whatsapp_Chat_Exporter.utility import log_missing_media, normalize_mention_jid
+from Whatsapp_Chat_Exporter.utility import copy_separated_media, log_missing_media, normalize_mention_jid
 from Whatsapp_Chat_Exporter.protobuf_decoder import decode_poll_from_receipt_blob, decode_protobuf_fields, parse_zmetadata
 from Whatsapp_Chat_Exporter.media_timestamp import process_media_with_timestamp
 
@@ -765,8 +764,7 @@ def process_media_item(content, data, media_folder, mime, separate_media, fix_do
                     timezone_offset, embed_exif, rename_media
                 )
             else:
-                final_path = new_path
-                shutil.copy2(file_path, final_path)
+                final_path = copy_separated_media(file_path, new_folder)
         elif embed_exif or rename_media:
             # Handle in-place processing when not separating
             final_path = process_media_with_timestamp(

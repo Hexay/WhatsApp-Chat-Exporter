@@ -285,6 +285,68 @@ def _run_ios_process(
     return chat, message
 
 
+SAME_NAME_DOCUMENTS = {
+    "contract.pdf": b"as received",
+    "Sent/contract.pdf": b"signed copy",
+    "Forwarded/contract.pdf": b"as received",
+    "other.pdf": b"as received",
+}
+
+
+def _write_documents(media_folder, documents):
+    for path, content in documents.items():
+        file = media_folder / "Message" / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content)
+
+
+def _separate_documents(platform, media_folder, paths):
+    """Run a separated export of one document per message and return the path each message links to."""
+    chat = ChatStore(platform, "Alice")
+    for row_id, _ in enumerate(paths):
+        chat.add_message(row_id, Message(from_me=False, timestamp=1700000000, time="12:00",
+                                         key_id=f"k{row_id}", message_type=9))
+    store = ChatCollection()
+    store.add_chat("123@s.whatsapp.net", chat)
+    if platform == Device.ANDROID:
+        _run_android_media(str(media_folder), store, [{
+            "key_remote_jid": "123@s.whatsapp.net", "message_row_id": row_id, "file_path": f"Message/{path}",
+            "mime_type": "application/pdf", "thumbnail": None, "file_hash": None,
+        } for row_id, path in enumerate(paths)])
+    else:
+        _run_ios_media(store, media_folder, list(enumerate(paths)), separate_media=True)
+    return [chat.get_message(row_id).data for row_id, _ in enumerate(paths)]
+
+
+@pytest.mark.parametrize("platform", [Device.ANDROID, Device.IOS])
+def test_separated_media_keeps_different_files_of_the_same_name(tmp_path: Path, platform):
+    _write_documents(tmp_path, SAME_NAME_DOCUMENTS)
+    received, signed, forwarded, other = SAME_NAME_DOCUMENTS
+
+    links = _separate_documents(platform, tmp_path, [received, signed, forwarded, other])
+
+    assert links == [f"separated/Alice/{name}" for name in
+                     ("contract.pdf", "contract_1.pdf", "contract.pdf", "other.pdf")]
+    assert [(tmp_path / link).read_bytes() for link in links] == list(SAME_NAME_DOCUMENTS.values())
+
+    # Another export into the same folder keeps the names, whatever the order of the messages
+    assert _separate_documents(platform, tmp_path, [other, forwarded, signed, received]) == links[::-1]
+    assert sorted(file.name for file in (tmp_path / "separated" / "Alice").iterdir()) == [
+        "contract.pdf", "contract_1.pdf", "other.pdf"]
+
+
+@pytest.mark.parametrize("platform", [Device.ANDROID, Device.IOS])
+def test_separated_media_shortens_a_long_name_for_the_counter(tmp_path: Path, platform):
+    name = f"a{'名' * 83}b.pdf"
+    assert len(name.encode()) == 255
+    _write_documents(tmp_path, {name: b"as received", f"Sent/{name}": b"signed copy"})
+
+    links = _separate_documents(platform, tmp_path, [name, f"Sent/{name}"])
+
+    assert links == [f"separated/Alice/{name}", f"separated/Alice/a{'名' * 82}_1.pdf"]
+    assert [(tmp_path / link).read_bytes() for link in links] == [b"as received", b"signed copy"]
+
+
 def test_process_media_item_uses_relative_posix_paths_with_abs_media_folder(tmp_path: Path):
     media_folder = (tmp_path / "AppDomainGroup-group.net.whatsapp.WhatsApp.shared").resolve()
     chat, message = _run_ios_process(media_folder, separate_media=True)
